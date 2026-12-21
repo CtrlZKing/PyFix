@@ -1,4 +1,4 @@
-# PyFix v3.4.0
+# PyFix 
 
 **Python errors, explained and fixed.**
 
