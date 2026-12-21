@@ -65,14 +65,24 @@ def write_with_backup(path: Path, new_content: str, backup_dir: Path) -> Path:
     backup_dir.mkdir(parents=True, exist_ok=True)
     timestamp = time.strftime("%Y%m%d-%H%M%S")
     backup_path = backup_dir / f"{path.name}.{timestamp}.bak"
+    counter = 1
+    while backup_path.exists():  # several edits can land in the same second
+        backup_path = backup_dir / f"{path.name}.{timestamp}-{counter}.bak"
+        counter += 1
 
-    original = path.read_text(encoding="utf-8") if path.exists() else ""
-    backup_path.write_text(original, encoding="utf-8")
+    original = path.read_bytes() if path.exists() else b""
+    backup_path.write_bytes(original)
 
-    path.write_text(new_content, encoding="utf-8")
+    # Keep the file's own line endings and byte-order mark.
+    text = new_content.replace("\r\n", "\n").lstrip("\ufeff")
+    if b"\r\n" in original:
+        text = text.replace("\n", "\r\n")
+    bom = b"\xef\xbb\xbf" if original.startswith(b"\xef\xbb\xbf") else b""
+    path.write_bytes(bom + text.encode("utf-8"))
     return backup_path
 
 
 def restore_from_backup(path: Path, backup_path: Path) -> None:
-    content = backup_path.read_text(encoding="utf-8")
-    path.write_text(content, encoding="utf-8")
+    """Byte-for-byte restore."""
+
+    path.write_bytes(backup_path.read_bytes())

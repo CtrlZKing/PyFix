@@ -16,7 +16,6 @@ not a nice-to-have.
 from __future__ import annotations
 
 import re
-import sys
 from dataclasses import dataclass
 from importlib import metadata as importlib_metadata
 

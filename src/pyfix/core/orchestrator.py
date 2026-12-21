@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 from pyfix.core.models import RepairOutcome, RepairProposal
 from pyfix.detectors.attribute_typo import AttributeTypoDetector
@@ -25,6 +24,7 @@ from pyfix.detectors.wrong_arguments import WrongArgumentsDetector
 from pyfix.detectors.wrong_environment import WrongEnvironmentDetector
 from pyfix.execution.pip import run_install
 from pyfix.execution.runner import RunResult, run_script
+from pyfix.repair.runtime import RuntimeRepairDetector
 from pyfix.safety.undo import UndoLog, new_entry
 from pyfix.source.ast_utils import SourceAnalysis
 from pyfix.source.import_editor import write_with_backup
@@ -34,6 +34,7 @@ from pyfix.traceback.parser import TracebackInfo, parse_traceback
 # fallback (e.g. WrongEnvironmentDetector before ModuleNotFoundDetector).
 DEFAULT_DETECTORS: list[Detector] = [
     WrongEnvironmentDetector(),
+    RuntimeRepairDetector(),
     ModuleNotFoundDetector(),
     NameErrorImportDetector(),
     WrongArgumentsDetector(),
@@ -44,7 +45,9 @@ DEFAULT_DETECTORS: list[Detector] = [
     IndentationErrorDetector(),
 ]
 
-MAX_REPAIR_ITERATIONS = 5
+# Kept for backwards compatibility only. The fixed 5-iteration loop was replaced in 3.2.0 by
+# pyfix.core.iteration_guard.IterationGuard (configurable, default 20).
+MAX_REPAIR_ITERATIONS = 20
 
 
 @dataclass

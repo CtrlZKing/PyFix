@@ -7,7 +7,7 @@ Command Prompt.
 
 from __future__ import annotations
 
-from pyfix.core.models import Command, RepairOutcome, RepairProposal
+from pyfix.core.models import RepairOutcome, RepairProposal
 
 
 def banner() -> str:

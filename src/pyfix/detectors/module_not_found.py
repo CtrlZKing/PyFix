@@ -5,9 +5,6 @@ from __future__ import annotations
 import re
 
 from pyfix.core.models import (
-    Command,
-    Confidence,
-    ProposedChange,
     RepairLevel,
     RepairProposal,
     Severity,

@@ -30,7 +30,7 @@ def test_full_multi_error_repair_workflow(tmp_path, capsys, monkeypatch):
     script = tmp_path / "broken.py"
     script.write_text(FIXTURE_SOURCE, encoding="utf-8")
 
-    exit_code = main(["run", str(script), "--yes"])
+    exit_code = main(["run", str(script), "--yes", "--yes-execute"])
     out = capsys.readouterr().out
 
     # 1-3: missing colon detected, explained, and (since --yes) applied.
@@ -68,7 +68,7 @@ def test_full_workflow_is_also_visible_in_logs_and_diff(tmp_path, capsys, monkey
     script = tmp_path / "broken.py"
     script.write_text(FIXTURE_SOURCE, encoding="utf-8")
 
-    main(["run", str(script), "--yes"])
+    main(["run", str(script), "--yes", "--yes-execute"])
     capsys.readouterr()
 
     main(["logs", "--advanced"])

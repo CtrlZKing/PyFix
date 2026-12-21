@@ -103,7 +103,7 @@ def test_dry_run_never_touches_file_for_keyword_typo(project_dir: Path):
     assert script.read_text(encoding="utf-8") == source
 
 
-def test_attribute_typo_never_auto_modifies(project_dir: Path):
+def test_attribute_typo_is_only_a_proposal(project_dir: Path):
     source = "items = []\nitems.apend('x')\n"
     script = _write(project_dir, "app.py", source)
     session = _session(script, project_dir)
@@ -111,8 +111,6 @@ def test_attribute_typo_never_auto_modifies(project_dir: Path):
     run_result = run_script(script, session.python_executable)
     proposal = diagnose_run_result(session, run_result)
     assert proposal is not None
-    assert proposal.can_auto_fix is False
-
-    outcome = apply_proposal(session, proposal)
-    assert outcome.executed is False
+    # 3.3.0: a unique built-in method match is offered; diagnosing changes nothing.
+    assert proposal.can_auto_fix and "items.append" in proposal.proposed_changes[0].new_content
     assert script.read_text(encoding="utf-8") == source

@@ -57,6 +57,9 @@ def _is_high_confidence_edit(misspelled: str, candidate: str) -> bool:
     # A common short-identifier typo pattern: one is a prefix of the
     # other and they differ by only a couple of characters (e.g. a
     # pluralization slip like "tax" -> "taxes", or "total" -> "totale").
+    if len(misspelled) < 3:  # `x` is one edit from every other short name
+        return False
+
     shorter_str, longer_str = sorted((misspelled, candidate), key=len)
     if longer_str.startswith(shorter_str) and (len(longer_str) - len(shorter_str)) <= 2:
         return True

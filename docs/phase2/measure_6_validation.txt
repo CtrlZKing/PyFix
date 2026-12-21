@@ -1,0 +1,36 @@
+validation drop_closer   n=200  wrong=0 (0.0%)
+       3  MISSED (determinable, refused)
+      71  refused (ambiguous: correct)
+       1  refused (fused into a name: text cannot show where)
+     125  restored (unique)
+    uncertain tier offered on 57: 50 right, 7 wrong -> precision 88%
+validation drop_opener   n=200  wrong=0 (0.0%)
+      12  MISSED (determinable, refused)
+      33  refused (ambiguous: correct)
+      52  refused (fused into a name: text cannot show where)
+       3  restored (ambiguous)
+      75  restored (fused name)
+      25  restored (unique)
+    uncertain tier offered on 11: 10 right, 1 wrong -> precision 91%
+validation wrong_closer  n=200  wrong=0 (0.0%)
+     101  refused
+      99  restored
+    uncertain tier offered on 31: 31 right, 0 wrong -> precision 100%
+validation wrong_opener  n=200  wrong=0 (0.0%)
+     100  refused
+     100  restored
+    uncertain tier offered on 34: 34 right, 0 wrong -> precision 100%
+validation extra_closer  n=200  wrong=0 (0.0%)
+     132  refused
+      68  restored
+    uncertain tier offered on 19: 19 right, 0 wrong -> precision 100%
+validation drop_colon    n=200  wrong=0 (0.0%)
+     200  restored
+validation dedent        n=200  wrong=2 (1.0%)
+      98  refused
+     100  restored
+       2  wrong
+    uncertain tier offered on 1: 0 right, 0 wrong -> precision 0%
+validation drop_comma    n=200  wrong=0 (0.0%)
+     112  refused
+      88  restored

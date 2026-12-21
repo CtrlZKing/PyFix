@@ -2,66 +2,341 @@
 
 **Python errors, explained and fixed.**
 
-PyFix is a safety-first developer tool that helps Python developers —
-especially beginners — understand and safely fix common Python errors.
-It now spans two levels of troubleshooting:
+> Fix what can be proven. Explain what cannot. Never invent what the developer intended.
 
-- **Level 1** — environment, dependency, and import problems (the
-  original V1: missing packages, missing imports, wrong virtual
-  environment, missing files, syntax/indentation errors).
-- **Level 2** — code-level programming mistakes: wrong function
-  arguments, undefined-variable/keyword-argument typos, unreachable
-  code, statically-provable indexing errors, obvious type mismatches,
-  and attribute typos on builtins/known-safe stdlib modules.
+PyFix is a safety-first, permission-controlled Python debugging and repair tool. It diagnoses
+environment problems, syntax/structure problems and statically provable code mistakes; it proposes
+repairs only when the correction is established by evidence; and it never edits a file, installs a
+package or runs your program without showing you exactly what it intends and asking first.
 
-```
-RUN → CAPTURE → LOCATE → CLASSIFY → ANALYZE → EXPLAIN → PROPOSE
-→ SHOW DIFF → ASK PERMISSION → BACKUP → APPLY → RERUN → VERIFY
-→ ROLLBACK IF NECESSARY
-```
+PyFix is **not** a reckless auto-fixer. It does not claim to fix every Python error, it never
+turns uncertainty into certainty, and it never decides what a missing value or function body
+"should" be.
 
-PyFix can automatically diagnose and safely repair certain
-**high-confidence** Python problems. More complex bugs may only be
-diagnosed or explained — PyFix never invents a fix it isn't confident
-in, and it never pretends a guess is certain.
+## What is new in 3.4.0 (correctness)
 
-It is not a reckless auto-fixer. PyFix never installs a package,
-edits a file, or runs a command without first explaining what's wrong,
-showing you exactly what it wants to do, and asking permission.
+3.4.0 changes how PyFix decides, not what it repairs. Bracket problems are now solved by **placement search**:
+every single-character edit is generated, kept only if the code parses, and grouped by the program it produces.
 
-## Install
+* **certain**: exactly one program is reachable. Applied after your approval, as before.
+* **uncertain**: several programs parse. PyFix offers its most likely one, says `UNCERTAIN`, lists the alternatives,
+  and still needs your approval. It is shown with MEDIUM confidence.
+* **refuse**: nothing is changed and the alternatives are explained.
+
+Measured on code that was never used for tuning: wrong confident repairs fell from 13.5 % to 0 % (missing closer),
+2.0 % to 0 % (missing opener) and 30.5 % to 0 % (wrong-type opener), while correct repairs increased.
+See `docs/phase2/REPORT.md`; the test changes are justified in `docs/phase2/TEST_CHANGES.md`.
+Known weakness: a dedented `if` whose `else` stays put has two valid readings (1 % in validation).
+
+## What is new in 3.3.0
+
+3.3.0 replaces "one parser message, one edit" with shared engines (see `docs/ARCHITECTURE_3.3.0.md`):
+
+* **Nested block reconstruction.** Missing colons and missing indentation are repaired recursively, one
+  statement at a time; the statement after a block stays outside it.
+* **One delimiter engine** for `()`, `[]`, `{}`, including strings/comments, multi-line brackets, wrong closers,
+  missing openers and a missing closer on the last line of a file.
+* **More syntax repairs:** missing commas (with evidence), `=` in conditions, `=>`/`=<`, `&&`/`||`, `x++`,
+  `else if`, `print "x"`, doubled commas, unterminated strings, `from m, import x`, off-by-one indentation.
+* **Scope-aware name repair** (`final_prize` -> `final_price`) before the program runs.
+* **Runtime repairs** for dictionary keys, attribute/method names, import names, module names, file names,
+  `range(len(x) + 1)` and `"text" + number`, each with a diff and your approval.
+* Fixed: runtime `NameError` repair used to treat one-letter names as typos of each other.
+
+Behaviour changes from 3.2.0 (deliberate): a bracket missing on the last line is now closed; a compound
+statement after a header is indented together with its body; name typos are fixed before running; attribute
+typos with a single match are offered as a repair (still only with your approval).
+
+### Supported, uncertain and unsupported
+| Supported (needs your approval, then verified) | Explained, never guessed | Unsupported |
+|---|---|---|
+| missing colon on all block headers; missing/extra/wrong brackets with evidence; nested missing indentation; stray or off-by-one indentation; misplaced `else`/`except`/`case`; the grammar fixes above; keyword typos; name typos | dangling `else`; commas vs operators; where a call's bracket ends; blank line between header and body; unterminated strings with no unique end; names with several close matches or none; missing dict keys; `ZeroDivisionError`; `ValueError`; `UnboundLocalError`; `RecursionError` | intent and logic errors, external data/environment problems, non-UTF-8 sources, undefined names that are meant to come from elsewhere |
+
+## What is new in 3.2.0
+
+| Area | What shipped |
+|---|---|
+| Multi-stage repair engine | One shared engine (`pyfix.core.repair_session.RepairSession`) drives the CLI, the Python API and both IDE integrations. It repairs **one issue at a time**, re-parses after every edit, and continues until the file is clean, blocked, or a safeguard stops it. |
+| Structural repair | Unclosed `)` `]` `}`, missing block colons, missing/unexpected indentation, missing statement separators, malformed `def`, missing commas in parameter lists, misplaced `else`/`elif`/`except`/`finally`, and `pass` only where an indented comment establishes an intentionally empty block. |
+| Keeps going after unsolvable errors | An error PyFix cannot fix is explained, then PyFix asks whether to keep searching. Independent unparsable regions are analysed separately; the parsable remainder is analysed as *possible* (never confirmed) issues. |
+| Iteration safeguards | Configurable limit (default **20**, was a fixed 5), repeated-repair detection, oscillation detection, failed-repair memory, explicit stop reason. Reaching a limit never reports "clean". |
+| Execution consent | The static phase never runs your code. Every execution needs explicit permission. `--yes` approves repairs **only**; `--yes-execute` is the separate switch for execution. Optional `--timeout`, Ctrl+C handling, captured stdout/stderr/return code. |
+| Safe verification | Structural repairs are verified by read-back + re-parsing, not by executing the program. |
+| Public API | `pyfix.run / analyze / propose / diagnose / apply_repair / execute / undo / list_backups / read_logs`, typed result objects, permission callbacks, exceptions. |
+| IDE integration | A VS Code extension (`integrations/vscode`) and a Python IDLE extension (`integrations/idle`), both optional. |
+| Compatibility notes | See "Behaviour changes from 3.1.0". |
+
+## Installation
 
 ```bash
-pip install -e .
+pip install PyFix-debugger        # distribution name (has a hyphen)
+pyfix --version                   # -> pyfix 3.4.0
+```
+```python
+import pyfix                      # import name (no hyphen possible in Python)
+print(pyfix.__version__)          # -> 3.4.0
 ```
 
-This registers a `pyfix` command (see `[project.scripts]` in
-`pyproject.toml`).
+Development install: `pip install -e ".[dev]"`. Python 3.10+, no runtime dependencies. The IDE
+integrations are separate, optional, and not installed by `pip install PyFix-debugger`.
 
-## Quick start
+## CLI usage
 
 ```bash
-pyfix run game.py            # run a script; diagnose + fix failures (loops up to 5x, see below)
-pyfix run game.py --dry-run  # show what PyFix would do, change nothing
-pyfix run game.py --yes      # auto-approve safe (non-destructive) fixes
-pyfix doctor                 # scan the current project: environment, deps, AND code issues
-pyfix analyze file.py        # static, no-execution multi-issue report for one file
-pyfix analyze file.py --json # same, as machine-readable JSON (for editors/CI)
-pyfix explain traceback.txt  # explain a saved traceback in plain English
-pyfix environment            # show the detected Python interpreter/venv
-pyfix dependencies           # compare requirements.txt vs. what's installed
-pyfix diff                   # show the most recent PyFix-proposed/applied diff
-pyfix logs                   # local diagnostic log of everything PyFix has found/done
-pyfix logs --advanced        # same, with full per-issue detail
-pyfix clear-logs             # clear the local diagnostic log (never touches source/backups/Git)
-pyfix undo                   # revert the most recent PyFix edit
+pyfix run file.py                  # multi-stage repair session (asks before every repair and every execution)
+pyfix run file.py --dry-run        # show the repairs PyFix would propose; writes nothing
+pyfix run file.py --yes            # auto-approve REPAIRS (and "keep searching"); still asks before executing
+pyfix run file.py --yes --yes-execute   # also authorize execution (fully non-interactive)
+pyfix run file.py --timeout 60 --max-iterations 30 --python /path/to/python
+pyfix analyze file.py [--json]     # static, never executes; confirmed vs possible issues
+pyfix doctor | explain traceback.txt | environment | dependencies
+pyfix diff | logs [--advanced] | clear-logs | undo
+pyfix ide file.py                  # JSON-lines protocol server used by the editor integrations
+```
+`--beginner` / `--advanced` work before or after the subcommand.
+
+## Multi-stage repair
+
+```
+pyfix run test.py
+  STATIC PHASE (no code runs)
+    parse -> classify -> explain -> propose -> show diff -> ask permission
+          -> backup + apply -> verify (read-back + re-parse) -> re-analyze -> next issue
+    unsolvable issue -> explain -> ask "continue searching?" -> analyze independent regions
+  EXECUTION PHASE (each run needs explicit consent)
+    run -> runtime error -> explain -> propose -> ask -> apply -> verify
+        -> back to the static phase -> ask before the final execution
 ```
 
-`--beginner` / `--advanced` (mutually exclusive) work either before or
-after the subcommand — `pyfix --advanced run file.py` and
-`pyfix run file.py --advanced` are equivalent.
+Each repair is individually explained, diffed and approved. PyFix never combines unrelated edits
+into one step.
 
-## What V1 (Level 1) does
+### Flagship example
+
+```python
+for i in range(0,4
+print(i)
+i*=2
+```
+PyFix reports three separate issues and asks about each:
+
+1. **Unclosed parenthesis** — insert `)` at the end of line 1.
+2. **Missing block colon** — insert `:` after the loop header.
+3. **Missing block body indentation** — indent `print(i)` by one level.
+
+```python
+for i in range(0,4):
+    print(i)
+i*=2          # stays OUTSIDE the loop: only the first statement is indented
+```
+This is a mandatory regression test (`tests/core/test_flagship_structural.py`).
+
+### An error PyFix will not fix
+
+```
+[ISSUE 01] Missing expression
+Location: test.py, line 1
+The operator `=` at the end of line 1 has no expression after it.
+Confidence: UNKNOWN (0%)
+[STATUS] Automatic repair unavailable (UNKNOWN).
+PyFix cannot determine what value you intended.
+Would you like PyFix to continue searching for other independent errors?  [Y] Continue  [N] Stop
+```
+The file is left untouched at that line. Complete AST analysis is reported as **blocked**; findings
+from the independent parts are labelled **possible**, and are dropped when they could depend on a
+name the broken region touches (so malformed code cannot cause false positives).
+
+## Structural syntax repair
+
+| Problem | Eligibility |
+|---|---|
+| Missing block colon; mismatched bracket | CERTAIN (auto-repair proposal) |
+| Unclosed `(` `[` `{` where a following statement fixes where the content ends | HIGH |
+| Block body not indented (single simple statement directly after the header, no gap) | HIGH |
+| Unexpected indentation (previous line does not open a block) | HIGH |
+| Two statements on one line; missing comma between `def` parameters; `def f:` | HIGH |
+| `else`/`elif`/`except`/`finally` with exactly one possible owner | HIGH |
+| `pass` for a block whose body is an indented comment | HIGH |
+| Unclosed bracket with nothing after it; empty body; compound first statement; blank line between header and statement; multi-line string in the statement; ambiguous `else`; `unmatched ')'` | explanation only |
+| Missing expression (`a =`) | explanation only, UNKNOWN |
+
+Every proposed edit is rejected by PyFix itself unless it demonstrably changes the parser's
+complaint. Edits are token/AST-informed (tokenizer + `ast` + parser diagnostics), never regex
+rewriting of the whole file.
+
+## Permission-based fixing
+
+Every repair is a `RepairProposal` with an explanation, confidence, risk level, exact diff and
+verification plan. You approve each one. Rejecting one repair never blocks the others. A timestamped
+backup is written before each edit (unique per edit, so several repairs in one second never overwrite
+each other); `pyfix undo` reverts one step at a time. If verification fails, the edit is reverted
+automatically.
+
+## Final execution permission
+
+```
+====================================
+PYFIX REPAIR SESSION COMPLETED
+====================================
+File: test.py
+Repairs applied: 3 ...  Final syntax validation: PASSED
+Running a program can have side effects ...
+[Y] Execute   [N] Cancel
+```
+Answering **N** never runs the file; repairs already applied stay saved. `--yes` does not authorize
+execution; `--yes-execute` does. Subprocesses use argv lists with `shell=False`. Importing PyFix as a
+library never executes anything.
+
+## Public Python API
+
+```python
+import pyfix
+
+r = pyfix.analyze("test.py")           # static; r.issues (confirmed), r.possible_issues, r.blocked, r.ok
+pyfix.propose("test.py")               # [RepairProposal, ...] for syntax/structure; nothing written
+pyfix.diagnose("test.py", execute=False)  # first static proposal or None
+                                       # (default execute=True keeps 3.1.0 behaviour and RUNS the file)
+
+result = pyfix.run(
+    "test.py",
+    approve_repair=lambda proposal: input(proposal.proposed_changes[0].diff_text + "\nApply? ") == "y",
+    approve_execution=lambda info: False,
+    continue_after_unresolved=lambda issue: True,
+    on_event=lambda kind, data: None,          # progress events
+    timeout=60, max_iterations=20, dry_run=False,
+)
+result.success; result.file_path; result.diagnostics; result.possible_issues
+result.proposed_repairs; result.applied_repairs; result.rejected_repairs
+result.unresolved_issues; result.verification_results
+result.final_syntax_valid; result.executed; result.return_code; result.stop_reason
+result.execution.stdout; result.execution.stderr
+
+pyfix.apply_repair("test.py", proposal)   # apply an already-approved proposal (backup + undo entry)
+pyfix.execute("test.py", timeout=30)      # explicit execution, captured ExecutionResult
+pyfix.undo(project_root); pyfix.list_backups(project_root); pyfix.read_logs(project_root)
+```
+Permission model for `pyfix.run`: with `ask_permission=True` (default) a repair needs the callback
+(or, in an interactive terminal, the console prompt); with no way to ask, repairs are refused.
+`ask_permission=False` approves repairs but **never** execution; `ask_before_execution=False` is the
+explicit execution opt-in. `result.success` is True only if the file is valid, nothing is unresolved,
+the session was not cut short by a limit or dry run, and any execution exited with 0.
+Exceptions: `pyfix.PyFixError` > `InvalidPathError` (also a `FileNotFoundError`), `PyFixSafetyError`.
+Importing `pyfix` runs nothing, writes nothing, starts no threads and installs no hooks.
+
+## VS Code integration (`integrations/vscode`, optional)
+
+A plain-JavaScript extension (no build step). Commands: **PyFix: Run Current File** (`Ctrl+Alt+F5`)
+and **PyFix: Analyze Current File**. Each repair is shown as a modal with the diff; unresolved issues
+appear in the Problems panel; execution needs a final modal approval and then runs in a VS Code
+terminal using the interpreter selected in the Python extension (`pyfix.pythonPath` overrides). Setting
+`pyfix.executionMode` to `engine` lets PyFix run the program itself (captured output, runtime repair).
+`pyfix.overrideF5` is an **opt-in** keybinding for F5 on Python files; VS Code does not let an extension
+guarantee that it wins over other F5 bindings, so PyFix does not promise universal interception.
+Install from source: `cd integrations/vscode && npx @vscode/vsce package`, then *Install from VSIX*.
+PyFix must be installed for the selected interpreter (`pip install PyFix-debugger`).
+
+## IDLE integration (`integrations/idle`, optional)
+
+Uses IDLE's extension mechanism: `Run > PyFix Run Module` (F6). It does **not** replace F5 or patch
+IDLE. Install: `python integrations/idle/install.py` (`--uninstall` reverses it; it only copies
+`pyfix_idle.py` to user site-packages and adds two sections to `~/.idlerc/config-extensions.cfg`).
+Repairs are approved in dialogs with the diff; execution is requested separately and, if approved,
+runs through IDLE's own Run Module in IDLE's shell.
+
+## Supported error categories
+
+Environment/imports (missing package, wrong interpreter, missing file suggestion), syntax and
+indentation (above), undefined-variable and keyword-argument typos, wrong argument counts, builtin and
+stdlib attribute typos, unreachable code, constant conditions, provable indexing errors and obvious
+`str + int` mismatches. Details and per-category behaviour are in the reference sections below.
+
+## Confidence model
+
+| Level | Meaning | Automatic repair proposal? |
+|---|---|---|
+| CERTAIN | Established by unambiguous syntax/structural evidence | yes |
+| HIGH | One strongly supported correction, no reasonable competing reading | yes |
+| MEDIUM | Likely correction, intent not established | explanation only |
+| LOW | Several plausible corrections | explanation only |
+| UNKNOWN | Intent cannot be determined | explanation only |
+
+Runtime-diagnosed proposals (missing package, typo rename) keep the 3.1.0 detectors' own eligibility
+rules; every one still needs your approval.
+
+## Safety model
+
+Fix what can be proven. Show every diff first. Ask before every edit and every execution. Back up
+before writing; verify after; revert on failed verification. Never invent values, arguments, conditions
+or bodies. Argv lists only, `shell=False`; package names and argv validated; edits restricted to the
+project root; read-only Git awareness; no global hooks. Details in the "Safety model" section below.
+
+## Project architecture
+
+```
+src/pyfix/
+  core/       models, orchestrator (runtime detectors), repair_session (shared engine), iteration_guard
+  analysis/   static analysis, structural.py (syntax classifier), partial_source_analysis.py, token_utils.py
+  api/        library.py (public functions), results.py (result objects), errors.py
+  execution/  session.py (consent-gated execution), runner.py, pip.py
+  ide/        protocol.py (JSON-lines server), client.py (used by IDLE)
+  ui/         console.py, console_interaction.py
+  cli/ detectors/ diagnostics/ environment/ packages/ safety/ source/ state/ traceback/ git/
+integrations/vscode/   extension source + Node tests
+integrations/idle/     pyfix_idle.py + opt-in installer
+```
+The CLI, Python API, VS Code extension and IDLE extension all call the same `RepairSession`.
+
+## Testing
+
+```bash
+pip install -e ".[dev]" && python -m pytest          # 252 Python tests (+1 skipped: real pip install)
+cd integrations/vscode && npm test                   # 15 Node tests (unit + real-engine protocol integration)
+```
+Verified on Linux with Python 3.10, 3.11, 3.12 and 3.13 (all 252 passing, 1 skipped). IDE tests are unit tests with fake `vscode` / Tk objects plus protocol tests against the real engine.
+They are **not** tests inside a real VS Code or IDLE window.
+
+## Known limitations
+
+* Not verified inside a real VS Code window or a real IDLE window (neither is available in CI here);
+  the IDE integrations are covered by unit and protocol tests only. IDLE's extension loading rules were
+  implemented from IDLE's documented extension design and are untested against a live IDLE.
+* Not run on Windows in the development environment (Linux). Code uses `pathlib`, argv lists and
+  `shell=False` throughout, and the CI matrix includes `windows-latest`, but that is unproven until CI runs.
+* Python reports one syntax error at a time; PyFix finds more by analysing independent top-level
+  regions. Errors inside one region are found sequentially.
+* Only the cases in the structural table are auto-repairable; everything else is explanation-only.
+* Static analysis of a file that does not parse is partial by nature and says so.
+* Static analysis is single-file; runtime discovery needs execution (and your consent).
+* Runtime repairs that install packages are verified with `pip show`, which was not exercised against PyPI here.
+* `pyfix.diagnose()` still executes the target by default (3.1.0 compatibility); use `execute=False`.
+* Project-wide analysis, call graphs, test-aware repair and AI-assisted repair are not implemented.
+
+## Windows compatibility
+
+First-class goal: `pathlib` everywhere, subprocesses via argv lists, UTF-8 forced for the child's I/O,
+the VS Code terminal uses `shellPath`/`shellArgs` (no shell quoting). Unverified on a real Windows machine (see above).
+
+## Behaviour changes from 3.1.0
+
+* `pyfix run` now performs a static phase first and asks before executing. Scripts that previously ran
+  immediately under `--yes` now need `--yes-execute` as well. Existing tests were updated accordingly.
+* `pyfix run --dry-run` no longer executes the program unless you grant execution; with simulated
+  repairs it cannot execute at all (the file on disk is unchanged).
+* The fixed 5-iteration limit is replaced by a configurable limit (default 20).
+* `pyfix analyze` reports every independent unparsable region plus `possible_issues` / `analysis_blocked`
+  in `--json` (existing keys unchanged).
+
+## Version history
+
+**3.2.0** — Everything in "What is new in 3.2.0".
+**3.1.0** — Real `logs` / `clear-logs` / `diff`, `analyze --json`, flag-ordering fix (details below).
+**3.0.0** — Structural syntax subsystem, "keep going" fix, first public API (details below).
+
+---
+
+# Detailed reference and history (3.0.0 – V1, preserved)
+
+What V1 (Level 1) does
 
 The full Detection → Diagnosis → Confidence → Proposed action →
 Permission → Execution → Verification pipeline, for:
@@ -190,7 +465,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-### Verification status of this build
+### Verification status of the V2 build (historical)
 
 This environment has **no network access**, so real `pytest` could
 not be installed here. Everything below is reported honestly against
@@ -473,3 +748,41 @@ actually running on Windows — this sandbox is Linux-only, and claiming
 "tested on Windows" without a Windows machine to test on would itself
 be exactly the kind of false certainty this project exists to avoid.
 
+
+## Run repairs with the normal Run button (startup check)
+
+```
+pip install PyFix-debugger
+pyfix enable      # once per Python environment
+python app.py     # app.py has `import pyfix` at the top
+pyfix status
+pyfix disable     # run before uninstalling
+```
+
+### How it works
+`import pyfix` alone cannot catch a syntax error in its own file: Python
+compiles the whole file first. `pyfix enable` writes `zzz_pyfix_startup.pth`
+and `_pyfix_startup.py` into site-packages. Python's `site` module processes
+them before the main script is opened, so approved repairs are what Python
+compiles. Nothing in Python is monkey-patched.
+
+Each repair needs `y`, running the repaired program needs a second `y`, and a
+backup is written first. A script that already compiles runs without prompts
+unless there is a high-confidence static repair.
+
+### Limitations
+- Not triggered by `python -m`, `-c`, stdin, the REPL, or `-S`, nor by tools
+  that start another program first (debuggers such as debugpy/pydevd, IDLE).
+- Only the main script is checked, not the modules it imports.
+- Prompts need a terminal. Some IDE run consoles are not one: nothing is
+  changed there. Set `PYFIX_STARTUP=prompt` if that console accepts typing.
+  `PYFIX_STARTUP=off` turns the check off.
+- Runtime errors are not handled here. Use `pyfix run app.py`.
+- UTF-8 source files only.
+
+### What gets repaired
+| Status | Cases |
+|---|---|
+| Repaired with approval | missing `:`; unclosed bracket where the end is clear; mismatched closer; missing `()` after a `def` name; some indentation errors (first simple statement only); misplaced `else` with one possible owner; one-slip keyword typos at the start of a line; one-slip typos of a called built-in |
+| Explained only | missing commas, unterminated strings, missing expressions, unmatched closers, compound or gapped unindented blocks, most other syntax errors |
+| Not supported | general intent or logic errors |

@@ -30,7 +30,7 @@ def test_run_reports_static_issues_after_an_unfixable_runtime_error(tmp_path, ca
     )
     monkeypatch.chdir(tmp_path)
 
-    exit_code = main(["run", str(script), "--dry-run"])
+    exit_code = main(["run", str(script), "--dry-run", "--yes-execute"])
     out = capsys.readouterr().out
 
     assert exit_code == 1
@@ -46,7 +46,7 @@ def test_run_with_no_other_issues_says_nothing_extra(tmp_path, capsys, monkeypat
     script.write_text("import this_totally_fake_package_zzz\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
-    exit_code = main(["run", str(script), "--dry-run"])
+    exit_code = main(["run", str(script), "--dry-run", "--yes-execute"])
     out = capsys.readouterr().out
 
     assert exit_code == 1

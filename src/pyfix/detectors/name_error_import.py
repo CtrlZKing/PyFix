@@ -15,7 +15,6 @@ import re
 from pyfix.analysis.scope import StaticAnalyzer
 from pyfix.analysis.typo_resolution import find_typo_candidates
 from pyfix.core.models import (
-    Confidence,
     ProposedChange,
     RepairLevel,
     RepairProposal,

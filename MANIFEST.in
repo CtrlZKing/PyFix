@@ -1,0 +1,3 @@
+include README.md
+recursive-include integrations *.py *.js *.json *.vscodeignore
+prune integrations/vscode/node_modules

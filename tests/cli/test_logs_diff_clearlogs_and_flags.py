@@ -28,7 +28,7 @@ def test_run_populates_logs_and_diff_then_clear_logs_empties_logs_only(tmp_path,
     script = tmp_path / "broken.py"
     script.write_text("if x == 5\n    print(x)\n", encoding="utf-8")
 
-    main(["run", str(script), "--dry-run"])
+    main(["run", str(script), "--dry-run", "--yes-execute"])
     capsys.readouterr()
 
     assert main(["logs"]) == 0
@@ -54,7 +54,7 @@ def test_clear_logs_without_yes_requires_confirmation(tmp_path, capsys, monkeypa
     monkeypatch.chdir(tmp_path)
     script = tmp_path / "broken.py"
     script.write_text("if x == 5\n    print(x)\n", encoding="utf-8")
-    main(["run", str(script), "--dry-run"])
+    main(["run", str(script), "--dry-run", "--yes-execute"])
     capsys.readouterr()
 
     monkeypatch.setattr("builtins.input", lambda *_: "n")
@@ -72,7 +72,7 @@ def test_clearing_logs_never_deletes_the_source_file_or_backups(tmp_path, monkey
     monkeypatch.chdir(tmp_path)
     script = tmp_path / "broken.py"
     script.write_text("if x == 5\n    print(x)\n", encoding="utf-8")
-    main(["run", str(script), "--yes"])
+    main(["run", str(script), "--yes", "--yes-execute"])
     capsys.readouterr()
 
     assert script.exists()
@@ -120,7 +120,7 @@ def test_advanced_flag_after_subcommand_for_run(tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
     script = tmp_path / "t.py"
     script.write_text("x = 1\n", encoding="utf-8")
-    exit_code = main(["run", str(script), "--dry-run", "--advanced"])
+    exit_code = main(["run", str(script), "--dry-run", "--yes-execute", "--advanced"])
     assert exit_code == 0
 
 

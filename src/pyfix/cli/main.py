@@ -27,17 +27,13 @@ from pathlib import Path
 
 from pyfix import __version__
 from pyfix.analysis.runner import run_static_analysis
-from pyfix.core.models import RepairOutcome, RepairProposal
+from pyfix.core.models import RepairProposal
 from pyfix.core.orchestrator import (
-    MAX_REPAIR_ITERATIONS,
     PyFixSession,
-    apply_proposal,
-    diagnose_run_result,
     diagnose_traceback,
 )
 from pyfix.diagnostics.models import Diagnostic
 from pyfix.environment.info import detect_environment, find_project_root
-from pyfix.execution.runner import run_script
 from pyfix.git.repo import detect_git
 from pyfix.safety.undo import UndoLog
 from pyfix.source.ast_utils import SourceAnalysis
@@ -90,13 +86,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_p.add_argument("script", type=str)
     run_p.add_argument("--dry-run", action="store_true", help="Diagnose and propose, but change nothing.")
-    run_p.add_argument("--yes", action="store_true", help="Auto-approve safe (non-destructive) fixes.")
+    run_p.add_argument("--yes", action="store_true", help="Auto-approve repairs (and 'keep searching') ONLY. Never authorizes execution.")
+    run_p.add_argument("--yes-execute", action="store_true", help="Also authorize running the program (separate from --yes).")
+    run_p.add_argument("--timeout", type=float, default=None, help="Kill the program after this many seconds (default: no timeout).")
+    run_p.add_argument("--max-iterations", type=int, default=None, help="Maximum repair-loop iterations (default 20).")
+    run_p.add_argument("--python", type=str, default=None, help="Use this Python interpreter instead of the detected one.")
     run_p.add_argument(
         "args",
         nargs="*",
         help="Arguments to pass to the target script. Put a literal -- before "
         "them if any look like flags, e.g.: pyfix run game.py -- --level 3",
     )
+
+    ide_p = sub.add_parser("ide", help="JSON-lines protocol server used by editor integrations.")
+    ide_p.add_argument("script", type=str)
+    ide_p.add_argument("--python", type=str, default=None, help="Interpreter selected in the editor.")
+    ide_p.add_argument("--no-execute", action="store_true", help="Stop after the static phase; the editor runs the program.")
+    ide_p.add_argument("--timeout", type=float, default=None)
 
     sub.add_parser("doctor", parents=[sub_presentation], help="Scan the current project for problems.")
 
@@ -114,6 +120,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("environment", help="Show the detected Python environment.")
     sub.add_parser("dependencies", help="Check requirements files against installed packages.")
     sub.add_parser("diff", help="Show the most recent PyFix-proposed diff.")
+    for name, text in (("enable", "Check scripts that import pyfix before Python compiles them."),
+                       ("disable", "Remove the startup check."),
+                       ("status", "Show whether the startup check is installed.")):
+        sub.add_parser(name, help=text)
     sub.add_parser("undo", help="Revert the most recent PyFix change.")
 
     logs_p = sub.add_parser("logs", parents=[sub_presentation], help="Show local PyFix diagnostic logs.")
@@ -144,6 +154,17 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "run":
         return _cmd_run(args)
+    if args.command in ("enable", "disable", "status"):
+        from pyfix.startup_install import command
+
+        return command(args.command)
+    if args.command == "ide":
+        from pyfix.ide.protocol import serve
+
+        if not Path(args.script).exists():
+            print(json.dumps({"type": "event", "event": "error", "message": f"no such file: {args.script}"}))
+            return 1
+        return serve(args.script, python=args.python, allow_execution=not args.no_execute, timeout=args.timeout)
     if args.command == "doctor":
         return _cmd_doctor(args)
     if args.command == "analyze":
@@ -165,18 +186,6 @@ def main(argv: list[str] | None = None) -> int:
 
     parser.print_help()
     return 0
-
-
-def _session_for(script: Path, dry_run: bool) -> PyFixSession:
-    project_root = find_project_root(script)
-    env = detect_environment(project_root)
-    return PyFixSession(
-        script_path=script,
-        project_root=project_root,
-        python_executable=env.python_executable,
-        backup_dir=project_root / ".pyfix" / "backups",
-        dry_run=dry_run,
-    )
 
 
 def _log_entry(
@@ -246,158 +255,50 @@ def _log_and_save_diff(
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    from pyfix.core.iteration_guard import DEFAULT_MAX_ITERATIONS
+    from pyfix.core.repair_session import RepairSession, SessionConfig
+    from pyfix.ui.console_interaction import ConsoleInteraction
+
     script = Path(args.script)
     if not script.exists():
         print(f"pyfix: no such file: {script}")
         return 1
 
-    session = _session_for(script, dry_run=args.dry_run)
-    git_status = detect_git(session.project_root)
+    python = Path(args.python) if args.python else None
+    if python is not None and not python.exists():
+        print(f"pyfix: interpreter not found: {python}")
+        return 1
 
+    project_root = find_project_root(script.resolve().parent)
+    git_status = detect_git(project_root)
     print(console.banner())
     print()
-
-    for iteration in range(1, MAX_REPAIR_ITERATIONS + 1):
-        print(f"Running {script.name}...")
+    if git_status.is_repo and git_status.working_tree_clean is False:
+        print("Git repository detected (branch: " + (git_status.branch or "unknown") + ").")
+        print("⚠ Your working tree has uncommitted changes. PyFix shows a diff before every edit,")
+        print("  keeps a backup, and will never discard your work.")
         print()
 
-        run_result = run_script(script, session.python_executable, args.args)
-
-        if run_result.succeeded:
-            if iteration == 1:
-                print("✓ Program ran successfully. No problems detected.")
-            else:
-                print("✓ Problem fixed")
-                print("✓ Program started successfully")
-            return 0
-
-        proposal = diagnose_run_result(session, run_result)
-
-        if proposal is None:
-            print("❌ The program failed, but PyFix does not yet recognize this specific error.")
-            print()
-            print(run_result.stderr)
-            _log_entry(
-                session,
-                "run",
-                category="unrecognized",
-                iteration=iteration,
-                unresolved_reason="not_recognized",
-            )
-            _report_other_static_issues(script, blocked_line=None)
-            return 1
-
-        print("❌ Problem detected")
-        print()
-        print(console.render_proposal(proposal, beginner=args.beginner))
-
-        if not proposal.can_auto_fix:
-            _log_and_save_diff(session, "run", proposal, applied=False, iteration=iteration)
-            blocked_line = _line_from_location(proposal.location)
-            _report_other_static_issues(script, blocked_line=blocked_line)
-            return 1
-
-        if git_status.is_repo and git_status.working_tree_clean is False and proposal.proposed_changes:
-            print()
-            print("Git repository detected.")
-            print(f"Current branch: {git_status.branch or 'unknown'}")
-            print("⚠ Your working tree has uncommitted changes. PyFix will still show a diff")
-            print("  before touching any file, and will never discard your work.")
-
-        if args.dry_run:
-            print()
-            print("(dry run: no changes were made)")
-            _log_and_save_diff(session, "run", proposal, applied=False, iteration=iteration)
-            return 0
-
-        approved = args.yes or _ask_yes_no("\nApply this fix? [Y/N] ")
-        if not approved:
-            print("No changes made.")
-            _log_and_save_diff(session, "run", proposal, applied=False, iteration=iteration)
-            return 1
-
-        outcome = apply_proposal(session, proposal)
-        print()
-        print(console.render_outcome(outcome))
-        _log_and_save_diff(
-            session,
-            "run",
-            proposal,
-            applied=True,
-            iteration=iteration,
-            apply_succeeded=outcome.execution_succeeded,
-            verified=outcome.verified,
-            rollback=outcome.executed and not outcome.execution_succeeded,
-        )
-
-        if not outcome.execution_succeeded:
-            return 1  # applied-but-failed: never loop on a broken apply
-
-        if outcome.verified:
-            return 0  # fully resolved — no need to re-diagnose again
-
-        # Execution succeeded but verification failed (program still
-        # errors, possibly a *different* error now) — loop back to
-        # RUN and try the next diagnosis, up to MAX_REPAIR_ITERATIONS.
-        print()
-        print(f"(iteration {iteration}/{MAX_REPAIR_ITERATIONS}: trying again with the new error)")
-        print()
-
-    print(f"⚠ Reached the maximum of {MAX_REPAIR_ITERATIONS} automatic repair attempts. Stopping.")
-    print("  Remaining problems will need manual attention.")
-    _report_other_static_issues(script, blocked_line=None)
-    return 1
-
-
-def _line_from_location(location: str) -> int | None:
-    """Best-effort ``"file, line N"`` -> ``N`` extraction, for de-duplicating
-    the issue PyFix just explained against the static whole-file scan below."""
-
-    import re
-
-    match = re.search(r"line (\d+)", location)
-    return int(match.group(1)) if match else None
-
-
-def _report_other_static_issues(script: Path, blocked_line: int | None) -> None:
-    """Run a whole-file static scan after PyFix can no longer continue via
-    execution, so one error that blocks the program from running never
-    prevents PyFix from telling the user about everything else it can
-    statically see. This is the fix for the architectural bug where a
-    single unrecognized or explanation-only issue ended the entire
-    debugging session (see the "critical bug" note in the 3.0 design
-    notes: PyFix must keep searching, not just stop).
-    """
-
-    try:
-        source = script.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return
-
-    diagnostics = run_static_analysis(source, script)
-    diagnostics = [d for d in diagnostics if d.line != blocked_line]
-    if not diagnostics:
-        return
-
-    print()
-    print(
-        f"PyFix could not get past the issue above by running the program, but a "
-        f"static scan of the rest of {script.name} found "
-        f"{len(diagnostics)} other statically-detectable issue"
-        f"{'s' if len(diagnostics) != 1 else ''}:"
+    config = SessionConfig(
+        project_root=project_root,
+        python_executable=python,
+        dry_run=args.dry_run,
+        max_iterations=args.max_iterations or DEFAULT_MAX_ITERATIONS,
+        timeout=args.timeout,
+        args=list(args.args),
+        echo_output=True,
+        command_name="run",
     )
-    print()
-    for d in diagnostics:
-        icon = "❌" if d.severity.value in ("ERROR", "CRITICAL") else "⚠️"
-        print(f"  {icon} {script.name}:{d.line}  {d.message}")
-    print()
-    print(
-        "Note: these were found by static analysis only, without running the "
-        "program past the point above — some may not be reachable, and this is "
-        "not a guarantee that fixing them is enough for the program to run. "
-        "Run 'pyfix analyze "
-        f"{script.name}' for full detail on each one."
+    ui = ConsoleInteraction(
+        auto_repairs=args.yes, auto_execute=args.yes_execute, beginner=args.beginner
     )
+    result = RepairSession(script, config, ui).run()
+    if result.stop_reason == "error":
+        print(f"pyfix: {result.message}")
+        return 1
+    if args.dry_run:
+        return 1 if result.unresolved_issues else 0
+    return 0 if result.success else 1
 
 
 def _diagnostic_to_json(d: Diagnostic) -> dict:
@@ -433,8 +334,11 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     # target file's top-level code (see the module docstring / README
     # for the analyze-vs-run distinction). run_static_analysis only
     # ever parses and inspects the AST.
+    from pyfix.analysis.runner import run_static_report
+
     source = script.read_text(encoding="utf-8")
-    diagnostics = run_static_analysis(source, script)
+    report = run_static_report(source, script)
+    diagnostics = report.confirmed
 
     if args.json:
         print(
@@ -443,13 +347,17 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
                     "file": str(script),
                     "issue_count": len(diagnostics),
                     "issues": [_diagnostic_to_json(d) for d in diagnostics],
+                    "analysis_blocked": report.blocked,
+                    "possible_issue_count": len(report.possible),
+                    "possible_issues": [_diagnostic_to_json(d) for d in report.possible],
+                    "limitations": report.limitations,
                 },
                 indent=2,
             )
         )
-        return 0 if not diagnostics else 1
+        return 0 if not diagnostics and not report.blocked else 1
 
-    if not diagnostics:
+    if not diagnostics and not report.blocked:
         print(f"✓ PyFix found no statically-detectable issues in {script.name}.")
         print()
         print(
@@ -472,6 +380,14 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
             if d.proposed_fix_summary:
                 print(f"      {d.proposed_fix_summary}")
             print(f"      confidence: {d.confidence.value}")
+    if report.blocked:
+        print()
+        print("Analysis blocked: " + " ".join(report.limitations))
+        if report.possible:
+            print(f"POSSIBLE issues in the independent parts ({len(report.possible)}, not confirmed):")
+            for d in report.possible:
+                print(f"⚠️ line {d.line}  {d.message}  [possible]")
+        print("PyFix has not examined everything; more problems may exist.")
     print()
     print(
         "Note: PyFix can automatically diagnose and safely repair certain "
