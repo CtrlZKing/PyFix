@@ -1,2 +1,0 @@
-username = "Aditya"
-print(usernmae)
