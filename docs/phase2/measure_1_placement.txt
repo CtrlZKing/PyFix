@@ -1,0 +1,55 @@
+
+dev      drop_closer   n=300  wrong=22 (7.3%)
+       1  MISSED (determinable, refused)
+      22  WRONG (guessed among several)
+      54  refused (ambiguous: correct)
+      10  refused (fused into a name: text cannot show where)
+      39  restored (ambiguous)
+     174  restored (unique)
+    uncertain tier offered on 35: 24 right, 11 wrong -> precision 69%
+
+dev      drop_opener   n=300  wrong=7 (2.3%)
+       2  MISSED (determinable, refused)
+       7  WRONG (fused into a name)
+      45  refused (ambiguous: correct)
+     110  refused (fused into a name: text cannot show where)
+       2  restored (ambiguous)
+      83  restored (fused name)
+      51  restored (unique)
+    uncertain tier offered on 62: 7 right, 55 wrong -> precision 11%
+
+heldout  drop_closer   n=300  wrong=14 (4.7%)
+      14  WRONG (guessed among several)
+      65  refused (ambiguous: correct)
+       1  refused (fused into a name: text cannot show where)
+      37  restored (ambiguous)
+     183  restored (unique)
+    uncertain tier offered on 55: 44 right, 11 wrong -> precision 80%
+
+heldout  drop_opener   n=300  wrong=14 (4.7%)
+       2  MISSED (determinable, refused)
+      14  WRONG (fused into a name)
+      48  refused (ambiguous: correct)
+     154  refused (fused into a name: text cannot show where)
+       5  restored (ambiguous)
+      41  restored (fused name)
+      36  restored (unique)
+    uncertain tier offered on 99: 11 right, 88 wrong -> precision 11%
+
+synth    drop_closer   n=300  wrong=23 (7.7%)
+      23  WRONG (guessed among several)
+      98  refused (ambiguous: correct)
+       1  refused (fused into a name: text cannot show where)
+      32  restored (ambiguous)
+     146  restored (unique)
+    uncertain tier offered on 22: 16 right, 6 wrong -> precision 73%
+
+synth    drop_opener   n=300  wrong=7 (2.3%)
+       3  MISSED (determinable, refused)
+       7  WRONG (fused into a name)
+     135  refused (ambiguous: correct)
+      78  refused (fused into a name: text cannot show where)
+       6  restored (ambiguous)
+      13  restored (fused name)
+      58  restored (unique)
+    uncertain tier offered on 88: 36 right, 52 wrong -> precision 41%

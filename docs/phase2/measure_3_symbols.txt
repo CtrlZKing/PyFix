@@ -1,0 +1,48 @@
+
+dev      drop_opener   n=300  wrong=1 (0.3%)
+       6  MISSED (determinable, refused)
+       1  WRONG (fused into a name)
+      40  refused (ambiguous: correct)
+     104  refused (fused into a name: text cannot show where)
+       2  restored (ambiguous)
+      92  restored (fused name)
+      55  restored (unique)
+
+dev      drop_closer   n=300  wrong=0 (0.0%)
+     119  refused (ambiguous: correct)
+       9  refused (fused into a name: text cannot show where)
+       2  restored (ambiguous)
+     170  restored (unique)
+    uncertain tier offered on 67: 58 right, 9 wrong -> precision 87%
+
+heldout  drop_opener   n=300  wrong=6 (2.0%)
+       2  MISSED (determinable, refused)
+       6  WRONG (fused into a name)
+      48  refused (ambiguous: correct)
+     143  refused (fused into a name: text cannot show where)
+       5  restored (ambiguous)
+      60  restored (fused name)
+      36  restored (unique)
+
+heldout  drop_closer   n=300  wrong=1 (0.3%)
+       1  WRONG (guessed among several)
+     115  refused (ambiguous: correct)
+       1  refused (fused into a name: text cannot show where)
+     183  restored (unique)
+    uncertain tier offered on 74: 66 right, 8 wrong -> precision 89%
+
+synth    drop_opener   n=300  wrong=5 (1.7%)
+       3  MISSED (determinable, refused)
+       5  WRONG (fused into a name)
+     136  refused (ambiguous: correct)
+      65  refused (fused into a name: text cannot show where)
+       5  restored (ambiguous)
+      28  restored (fused name)
+      58  restored (unique)
+
+synth    drop_closer   n=300  wrong=0 (0.0%)
+     148  refused (ambiguous: correct)
+       1  refused (fused into a name: text cannot show where)
+       5  restored (ambiguous)
+     146  restored (unique)
+    uncertain tier offered on 40: 33 right, 7 wrong -> precision 82%

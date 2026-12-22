@@ -1,0 +1,4 @@
+include README.md
+include src/pyfix_idle.pth
+recursive-include integrations *.py *.js *.json *.vscodeignore
+prune integrations/vscode/node_modules
